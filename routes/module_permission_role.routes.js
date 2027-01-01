@@ -5,15 +5,21 @@ const { validateModuleById, validateRoleById, existProfile, validateProfileById,
 const { checkRoleAuth } = require('../middlewares/role-validator.middleware');
 const { validateJWT } = require('../middlewares/validar-jwt.middleware');
 const { Validator } = require('../middlewares/validator.middleware');
+const { SUPER_ROLE, ADMIN_ROLE } = require('../config/constants');
 const router = Router()
 
-router.get('/', getData);
+router.get('/', [
+    validateJWT,
+    checkRoleAuth([SUPER_ROLE, ADMIN_ROLE]),
+], getData);
 
 router.get('/menu', [
     validateJWT,
 ], getMenu);
 
 router.get('/:role_id', [
+    validateJWT,
+    checkRoleAuth([SUPER_ROLE, ADMIN_ROLE]),
     check('role_id', 'No es un id válido.').isMongoId(),
     check('role_id').custom( validateRoleById ),
     Validator
@@ -27,6 +33,8 @@ router.get('/:role_id/menu', [
 ], getMenuByRole);
 
 router.get('/:role_id/:module_id', [
+    validateJWT,
+    checkRoleAuth([SUPER_ROLE, ADMIN_ROLE]),
     check('role_id', 'No es un id válido.').isMongoId(),
     check('module_id', 'No es un id válido.').isMongoId(),
     check('module_id').custom( validateModuleById ),
@@ -34,6 +42,8 @@ router.get('/:role_id/:module_id', [
     Validator
 ], getProfile);
 router.post('/',[
+    validateJWT,
+    checkRoleAuth([SUPER_ROLE, ADMIN_ROLE]),
     check('profile.*.module', 'El módulo es obligatorio.').not().isEmpty(),
     check('profile.*.module', 'No es un id válido.').isMongoId(),
     check('profile.*.module').custom( validateModuleById ),
@@ -41,6 +51,8 @@ router.post('/',[
     Validator
 ], postData);
 router.put('/:id', [
+    validateJWT,
+    checkRoleAuth([SUPER_ROLE, ADMIN_ROLE]),
     check('id').custom( validateProfileById ),
     check('module', 'El módulo es obligatorio.').not().isEmpty(),
     check('module', 'No es un id válido.').isMongoId(),

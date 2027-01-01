@@ -6,17 +6,24 @@ const { checkRoleAuth } = require('../middlewares/role-validator.middleware');
 const { validateJWT } = require('../middlewares/validar-jwt.middleware');
 const { Validator } = require('../middlewares/validator.middleware');
 const { checkPermissions } = require('../middlewares/permission-validator.middleware');
+const { SUPER_ROLE, ADMIN_ROLE } = require('../config/constants');
 const router = Router()
 
 router.get('/', [
+    validateJWT,
+    checkRoleAuth([SUPER_ROLE, ADMIN_ROLE]),
     // checkPermissions(['VISUALIZAR'])
 ], getData);
 router.get('/:id', [
+    validateJWT,
+    checkRoleAuth([SUPER_ROLE, ADMIN_ROLE]),
     // checkPermissions(['CREAR']),
     check('id', 'No es un id válido.').isMongoId(),
     check('id').custom( validateRoleById ),
 ], showData);
 router.post('/',[
+    validateJWT,
+    checkRoleAuth([SUPER_ROLE, ADMIN_ROLE]),
     check('name', 'El nombre es obligatorio.').not().isEmpty(),
     check('status', 'El status debe ser de tipo Boolean.').isBoolean(),
     check('name').custom( existRoleName ),
@@ -25,6 +32,8 @@ router.post('/',[
     Validator
 ], postData);
 router.put('/:id', [
+    validateJWT,
+    checkRoleAuth([SUPER_ROLE, ADMIN_ROLE]),
     // checkPermissions(['MODIFICAR']),
     check('id', 'No es un id válido.').isMongoId(),
     check('id').custom( validateRoleById ),

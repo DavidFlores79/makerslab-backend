@@ -33,4 +33,10 @@ const checkRoleAuth = ( roles ) => async (req, res, next) => {
 
 }
 
-module.exports = { checkRoleAuth }
+// Allows the owner of the record in the :param, or any of the given roles. Must run after validateJWT
+const checkSelfOrRole = ( roles, param = 'id' ) => (req, res, next) => {
+    if(String(req.user._id) === req.params[param]) return next()
+    return checkRoleAuth(roles)(req, res, next)
+}
+
+module.exports = { checkRoleAuth, checkSelfOrRole }

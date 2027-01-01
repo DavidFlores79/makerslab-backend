@@ -16,30 +16,34 @@ const {
 } = require('../validators/legal_document.validator');
 const { Validator } = require('../middlewares/validator.middleware');
 
+const { checkRoleAuth } = require('../middlewares/role-validator.middleware');
+const { SUPER_ROLE, ADMIN_ROLE } = require('../config/constants');
+
 const router = Router();
+const adminOnly = [validateJWT, checkRoleAuth([SUPER_ROLE, ADMIN_ROLE])];
 
 // Public routes - No authentication required
 router.get('/active', getActiveLegalDocuments);
 router.get('/', getAllLegalDocuments);
 router.get('/:id', getLegalDocumentById);
 
-// Protected routes - Authentication required
+// Protected routes - Admin role required
 
 router.post('/', [
-    validateJWT,
+    adminOnly,
     validateCreateLegalDocument,
     Validator
 ], createLegalDocument);
 
 router.put('/:id', [
-    validateJWT,
+    adminOnly,
     validateUpdateLegalDocument,
     Validator
 ], updateLegalDocument);
 
-router.patch('/:id/activate', [validateJWT], activateLegalDocument);
-router.patch('/:id/deactivate', [validateJWT], deactivateLegalDocument);
+router.patch('/:id/activate', adminOnly, activateLegalDocument);
+router.patch('/:id/deactivate', adminOnly, deactivateLegalDocument);
 
-router.delete('/:id', [validateJWT], deleteLegalDocument);
+router.delete('/:id', adminOnly, deleteLegalDocument);
 
 module.exports = router;

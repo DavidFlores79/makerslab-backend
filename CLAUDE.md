@@ -12,7 +12,7 @@ yarn check-deploy # Verify Render deployment status
 yarn seed:countries # Seed countries collection
 ```
 
-No test suite is configured (`yarn test` exits with error). There is no lint script.
+`yarn test` runs `test/*.test.js` with the Node test runner (models are stubbed, no database needed). `services/tests/` needs Jest, which is not installed. There is no lint script.
 
 ## Architecture Overview
 
