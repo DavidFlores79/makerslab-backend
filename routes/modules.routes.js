@@ -6,6 +6,7 @@ const { checkRoleAuth } = require('../middlewares/role-validator.middleware');
 const { validateJWT } = require('../middlewares/validar-jwt.middleware');
 const { Validator } = require('../middlewares/validator.middleware');
 const { checkPermissions } = require('../middlewares/permission-validator.middleware');
+const { SUPER_ROLE, ADMIN_ROLE } = require('../config/constants');
 const router = Router()
 
 router.get('/', [
@@ -13,10 +14,13 @@ router.get('/', [
     validateJWT,
 ], getData);
 router.get('/:id', [
+    validateJWT,
     check('id', 'Invalid ID.').isMongoId(),
     check('id').custom( validateModuleById ),
 ], getDatum);
 router.post('/',[
+    validateJWT,
+    checkRoleAuth([SUPER_ROLE, ADMIN_ROLE]),
     // checkPermissions(['CREAR']),
     check('title', 'Title is required.').not().isEmpty(),
     check('route', 'Route is required.').not().isEmpty(),
@@ -24,6 +28,8 @@ router.post('/',[
     Validator
 ], postData);
 router.put('/:id', [
+    validateJWT,
+    checkRoleAuth([SUPER_ROLE, ADMIN_ROLE]),
     // checkPermissions(['MODIFICAR']),
     check('id', 'Invalid ID.').isMongoId(),
     check('id').custom( validateModuleById ),
@@ -34,7 +40,7 @@ router.put('/:id', [
 router.delete('/:id', [
     // checkPermissions(['ELIMINAR']),
     validateJWT,
-    // checkRoleAuth(['SUPER_ROLE', 'ADMIN_ROLE']),
+    checkRoleAuth([SUPER_ROLE, ADMIN_ROLE]),
     check('id', 'Invalid ID.').isMongoId(),
     check('id').custom( validateModuleById ),
 ], deleteData);

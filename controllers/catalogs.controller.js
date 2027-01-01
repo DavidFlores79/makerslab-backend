@@ -24,7 +24,7 @@ const getPaymentMethods = async (req, res) => {
       .find(query)
       .limit(pageSize)
       .skip(skip)
-      .populate("creator");
+      .populate("creator", ["name"]);
 
     // Consulta para total de documentos
     const totalItems = await paymentMethodModel.countDocuments(query);
@@ -57,7 +57,7 @@ const getPaymentStatus = async (req, res) => {
       .find(query)
       .limit(pageSize)
       .skip(skip)
-      .populate("creator");
+      .populate("creator", ["name"]);
 
     // Consulta para total de documentos
     const totalItems = await paymentStatusModel.countDocuments(query);

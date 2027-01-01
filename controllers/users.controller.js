@@ -3,8 +3,11 @@ const bcrypt = require('bcryptjs')
 const userModel = require('../models/user.model')
 const roleModel = require('../models/role.model')
 const { sendNotificationEmail } = require('../helpers/email-notifications.helper')
-const { USER_ROLE, SUPER_ROLE } = require('../config/constants')
+const { USER_ROLE, ADMIN_ROLE, SUPER_ROLE } = require('../config/constants')
 const mongoose = require('mongoose'); // Importa mongoose  
+
+const PROFILE_FIELDS = ['name', 'email', 'phone', 'image']
+const ADMIN_FIELDS = [...PROFILE_FIELDS, 'role', 'status', 'deleted']
 
 getData = async (req, res) => {
     try {
@@ -116,11 +119,18 @@ postData = async (req, res) => {
 
 updateData = async (req, res) => {
     const { id } = req.params
-    const { _id, password, google, ...resto } = req.body
+    const { password } = req.body
     const session = await mongoose.startSession();
     session.startTransaction();
 
     try {
+
+        const actorRole = await roleModel.findById(req.user.role)
+        const isAdmin = [ADMIN_ROLE, SUPER_ROLE].includes(actorRole?.name)
+        const allowedFields = isAdmin ? ADMIN_FIELDS : PROFILE_FIELDS
+        const resto = Object.fromEntries(
+            allowedFields.filter(field => req.body[field] !== undefined).map(field => [field, req.body[field]])
+        )
 
         // Extract role._id if role is an object
         if (resto.role && typeof resto.role === 'object' && resto.role._id) {

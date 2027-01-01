@@ -6,6 +6,7 @@ const { checkRoleAuth } = require('../middlewares/role-validator.middleware');
 const { validateJWT } = require('../middlewares/validar-jwt.middleware');
 const { Validator } = require('../middlewares/validator.middleware');
 const { checkPermissions } = require('../middlewares/permission-validator.middleware');
+const { SUPER_ROLE, ADMIN_ROLE } = require('../config/constants');
 const router = Router()
 
 router.get('/', [
@@ -38,6 +39,9 @@ router.delete('/:id', [
     check('id').custom( validatePaymentById ),
     Validator
 ], deleteData);
-router.get('/export', exportToExcel);
+router.get('/export', [
+    validateJWT,
+    checkRoleAuth([SUPER_ROLE, ADMIN_ROLE]),
+], exportToExcel);
 
 module.exports = router

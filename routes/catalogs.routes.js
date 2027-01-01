@@ -1,34 +1,39 @@
 const { Router } = require('express');
-const { verifyGuestToken } = require('../middlewares/validar-jwt.middleware');
+const { validateJWT } = require('../middlewares/validar-jwt.middleware');
 const { getPaymentMethods, getPaymentStatus, getUserDashboard, getUserInfo, getUsers, getRoles, getCategories } = require('../controllers/catalogs.controller');
+const { checkRoleAuth, checkSelfOrRole } = require('../middlewares/role-validator.middleware');
+const { SUPER_ROLE, ADMIN_ROLE } = require('../config/constants');
 const router = Router()
 
 router.get('/payment-methods',[
-    verifyGuestToken,
+    validateJWT,
 ], getPaymentMethods);
 
 router.get('/payment-status',[
-    verifyGuestToken,
+    validateJWT,
 ], getPaymentStatus);
 
 router.get('/users',[
-    verifyGuestToken,
+    validateJWT,
+    checkRoleAuth([SUPER_ROLE, ADMIN_ROLE]),
 ], getUsers);
 
 router.get('/roles',[
-    verifyGuestToken,
+    validateJWT,
 ], getRoles);
 
 router.get('/categories',[
-    verifyGuestToken,
+    validateJWT,
 ], getCategories);
 
 router.get('/user-dashboard/:id',[
-    verifyGuestToken,
+    validateJWT,
+    checkSelfOrRole([SUPER_ROLE, ADMIN_ROLE]),
 ], getUserDashboard);
 
 router.get('/user-info/:id',[
-    verifyGuestToken,
+    validateJWT,
+    checkSelfOrRole([SUPER_ROLE, ADMIN_ROLE]),
 ], getUserInfo);
 
 module.exports = router

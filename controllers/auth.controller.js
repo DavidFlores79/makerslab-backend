@@ -8,6 +8,7 @@ const {
   sendNotificationEmail,
 } = require("../helpers/email-notifications.helper");
 const { sendOtp } = require("../services/twilioService");
+const { USER_ROLE } = require("../config/constants");
 
 const generateOtp = (phone) => {
   const mockPhone = process.env.MOCK_OTP_PHONE;
@@ -307,18 +308,16 @@ const changePassword = async (req, res) => {
 
 const register = async (req, res) => {
   const { name, email, phone, password, image } = req.body;
-  let { role } = req.body;
 
   try {
-    if (!role) {
-      const userRole = await roleModel.findOne({ name: "USER_ROLE" });
-      if (!userRole)
-        throw {
-          status: 404,
-          message: "No se encontró el rol para dar de alta al usuario",
-        };
-      role = userRole._id;
-    }
+    // Public endpoint: the role is never taken from the request
+    const userRole = await roleModel.findOne({ name: USER_ROLE });
+    if (!userRole)
+      throw {
+        status: 404,
+        message: "No se encontró el rol para dar de alta al usuario",
+      };
+    const role = userRole._id;
 
     // Check if user already exists and is active
     const recordExist = await userModel.findOne({ phone, status: true, deleted: false });
