@@ -10,9 +10,10 @@ const { SUPER_ROLE, ADMIN_ROLE } = require('../config/constants');
 const router = Router()
 
 router.get('/', [
+    validateJWT,
     checkPermissions(['VISUALIZAR'])
 ], getData);
-router.get('/payment-methods', getPaymentMethods);
+router.get('/payment-methods', validateJWT, getPaymentMethods);
 router.post('/',[
     validateJWT,
     checkPermissions(['CREAR']),

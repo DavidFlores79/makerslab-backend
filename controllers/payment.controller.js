@@ -4,9 +4,17 @@ const paymentStatusModel = require('../models/payment_status.model')
 const paymentModel = require('../models/payment.model')
 const userModel = require('../models/user.model')
 const configurationModel = require('../models/configuration.model')
-const { USER_ROLE, PENDING_PAYMENT, maximumAllowed } = require('../config/constants')
+const { PENDING_PAYMENT } = require('../config/constants')
+const { isStaff } = require('../helpers/role-guard.helper')
 const { notifyUpdatePayment, notifyNewPayment } = require('../helpers/payment_notifications.helper')
 const ExcelJS = require('exceljs');
+
+const USER_FIELDS = ['description', 'comments', 'image', 'image_name', 'amount', 'payment_method']
+const STAFF_FIELDS = [...USER_FIELDS, 'owner', 'payment_status', 'status']
+
+const pickFields = (body, fields) => Object.fromEntries(
+    fields.filter(field => body[field] !== undefined).map(field => [field, body[field]])
+)
 
 getData = async (req, res) => {
     try {
@@ -16,9 +24,11 @@ getData = async (req, res) => {
 
         const search = req.query.search?.trim() || '';
         
-        query.owner = req.user.id;
+        const query = { deleted: false };
+        if (!await isStaff(req)) query.owner = req.user.id;
+
         if (search) {
-            const regex = new RegExp(search, 'i');
+            const regex = new RegExp(search.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), 'i');
             
             const matchingOwners = await userModel.find({ name: regex }, '_id');
             const ownerIds = matchingOwners.map(user => user._id);
@@ -56,33 +66,28 @@ getData = async (req, res) => {
 
 postData = async (req, res) => {
 
-    const { _id, image, ...resto } = req.body
-    
     try {
-        const payment = await new paymentModel({ ...resto })
-        if (image != '') {
-            payment.image = image
-        }
+        const staff = await isStaff(req)
+        const fields = pickFields(req.body, staff ? STAFF_FIELDS : USER_FIELDS)
+        if (fields.image === '') delete fields.image
 
         const paymentStatus = await paymentStatusModel.findOne({ name: PENDING_PAYMENT });
         if (!paymentStatus) {
             return res.status(400).send({ msg: 'Estatus inicial no definido' });
         }        
-        //id del usuario logueado
-        payment.creator = req.user.id
-        //console.log(product);
-        if (req.user.role.name == USER_ROLE) {
-            payment.owner = req.user.id
-        }
-        payment.payment_status = paymentStatus._id
+
+        // Only staff can register a payment for someone else or with another status
+        const payment = new paymentModel({
+            payment_status: paymentStatus._id,
+            ...fields,
+            creator: req.user.id,
+            ...(!staff && { owner: req.user.id }),
+        })
 
         //guardar en la BD
         await payment.save()
 
-        
-        const data = await paymentModel.findByIdAndUpdate(payment._id, resto, {
-            new: true
-        }).populate('owner', ['name', 'email'])
+        const data = await paymentModel.findById(payment._id).populate('owner', ['name', 'email'])
         .populate('creator', ['name', 'email'])
         .populate('payment_method')
         .populate('payment_status')
@@ -103,11 +108,15 @@ postData = async (req, res) => {
 
 updateData = async (req, res) => {
     const { id } = req.params
-    const { _id, ...resto } = req.body
 
     try {
-        
-        if (req.user.role.name == USER_ROLE) {
+        const staff = await isStaff(req)
+        const resto = pickFields(req.body, staff ? STAFF_FIELDS : USER_FIELDS)
+        const filter = { _id: id, deleted: false }
+
+        // Users only edit their own payments, which go back to pending
+        if (!staff) {
+            filter.owner = req.user.id
             const paymentStatus = await paymentStatusModel.findOne({ name: PENDING_PAYMENT });
             if (!paymentStatus) {
                 return res.status(400).send({ msg: 'Estatus inicial no definido' });
@@ -116,13 +125,15 @@ updateData = async (req, res) => {
         }
 
         //guardar en la BD
-        const data = await paymentModel.findByIdAndUpdate(id, resto, {
+        const data = await paymentModel.findOneAndUpdate(filter, resto, {
             new: true
         })
             .populate('owner', ['name', 'email'])
             .populate('creator', ['name', 'email'])
             .populate('payment_method')
             .populate('payment_status')
+
+        if (!data) return res.status(404).send({ msg: 'Registro no encontrado' });
 
         notifyUpdatePayment(data);
 
@@ -165,15 +176,19 @@ getPaymentMethods = async (req, res) => {
 
     const { limite = 0, desde = 0 } = req.query
 
-    const data = await paymentMethodModel.find({ deleted: false })
-        .populate('creator', ['name', 'email'])
-        .limit(limite)
-        .skip(desde)
+    try {
+        const data = await paymentMethodModel.find({ deleted: false })
+            .populate('creator', ['name'])
+            .limit(limite)
+            .skip(desde)
 
-    res.send({
-        total: data.length,
-        data
-    })
+        res.send({
+            total: data.length,
+            data
+        })
+    } catch (error) {
+        res.status(500).send({ msg: 'Error al obtener registros' });
+    }
 
 }
 

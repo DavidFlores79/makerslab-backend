@@ -4,14 +4,14 @@ const userModel = require('../models/user.model')
 const roleModel = require('../models/role.model')
 const { sendNotificationEmail } = require('../helpers/email-notifications.helper')
 const { USER_ROLE, ADMIN_ROLE, SUPER_ROLE } = require('../config/constants')
-const { manageableUserFilter, canAssignRole } = require('../helpers/role-guard.helper')
+const { getActorRoleName, manageableUserFilter, canAssignRole } = require('../helpers/role-guard.helper')
 const mongoose = require('mongoose'); // Importa mongoose  
 
-const getActorRoleName = async (req) => (await roleModel.findById(req.user.role))?.name
 const FORBIDDEN = { status: 403, message: 'Perfil de Usuario No Autorizado' }
 
-const PROFILE_FIELDS = ['name', 'email', 'phone', 'image']
-const ADMIN_FIELDS = [...PROFILE_FIELDS, 'role', 'status', 'deleted']
+// The phone is verified by SMS at signup, so it can't be changed by editing the profile
+const PROFILE_FIELDS = ['name', 'email', 'image']
+const ADMIN_FIELDS = [...PROFILE_FIELDS, 'phone', 'role', 'status', 'deleted']
 
 getData = async (req, res) => {
     try {
