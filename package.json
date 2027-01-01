@@ -8,7 +8,6 @@
     "start": "node app",
     "dev": "nodemon app",
     "test-mongo": "node scripts/testMongo.js",
-    "check-deploy": "node scripts/checkRenderDeployment.js",
     "seed:countries": "node scripts/seedCountries.js"
   },
   "keywords": [],
@@ -47,8 +46,7 @@
     "nodemailer": "^6.9.3",
     "openai": "^5.19.1",
     "twilio": "^5.9.0",
-    "uuid": "^9.0.0",
-    "xss-clean": "^0.1.4"
+    "uuid": "^9.0.0"
   },
   "devDependencies": {
     "nodemon": "^2.0.22"

@@ -105,13 +105,13 @@ async function sendInfoEmail(name, email, subject, message) {
                 <p>${message}</p>
             </div>
 
-            <p style="margin-top: 20px;">Si requiere alguna aclaración al respecto, favor de ponerse en <a href="https://makerslab-backend.onrender.com/#contact">contacto</a> con la Administración de Makerslab.</p>
+            <p style="margin-top: 20px;">Si requiere alguna aclaración al respecto, favor de ponerse en <a href="mailto:contacto@enlacetecnologias.mx">contacto</a> con la Administración de Makerslab.</p>
         </div>
 
         <!-- Pie de página -->
         <div class="footer">
             <p>Este es un correo automático, por favor no responder directamente.</p>
-            <p>Visita nuestro sitio web: <a href="https://makerslab-backend.onrender.com">Makerslab ${new Date().getFullYear()} </a></p>
+            <p>Makerslab ${new Date().getFullYear()}</p>
         </div>
     </div>
 </body>

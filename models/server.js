@@ -9,7 +9,7 @@ const rateLimiter = require("../middlewares/rateLimitterMiddleware");
 const { requestMonitor } = require("../middlewares/request-monitor.middleware");
 const slowDown = require("express-slow-down");
 const mongoSanitize = require("express-mongo-sanitize");
-const xssClean = require("xss-clean");
+const { escapeInput } = require("../middlewares/escape-html.middleware");
 const hpp = require("hpp");
 const fs = require('fs');
 const path = require('path');
@@ -71,7 +71,7 @@ class Server {
   }
 
   middlewares() {
-    // Trust proxy - Required when behind Render or other reverse proxies
+    // Trust proxy - Required when behind the hosting reverse proxy
     this.app.set('trust proxy', 1);
 
     this.app.use(requestMonitor);
@@ -147,7 +147,7 @@ class Server {
 
     // sanitizers: evita Mongo query injection, XSS y param pollution
     this.app.use(mongoSanitize());
-    this.app.use(xssClean());
+    this.app.use(escapeInput);
     this.app.use(hpp());
 
     this.app.use(

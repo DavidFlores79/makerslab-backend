@@ -258,7 +258,7 @@ export default {
 - **Public endpoint** (`/api/legal/active`) is rate-limited and returns only active documents
 - **Admin endpoints** require JWT authentication
 - **Input validation** prevents malicious data
-- **Sanitization** via express-mongo-sanitize and xss-clean middleware
+- **Sanitization** via express-mongo-sanitize and the escapeInput middleware
 - **User tracking** via `createdBy` and `updatedBy` fields
 
 ---

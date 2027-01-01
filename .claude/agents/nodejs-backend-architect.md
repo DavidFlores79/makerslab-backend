@@ -62,7 +62,7 @@ Examples:
 
 The `Server` class wires everything together:
 - `constructor()` → calls `conectarDB()`, `middlewares()`, `routes()`
-- `middlewares()` → helmet, compression, cors, body-parser, mongoSanitize, xssClean, hpp, fileUpload, rateLimiter
+- `middlewares()` → helmet, compression, cors, body-parser, mongoSanitize, escapeInput, hpp, fileUpload, rateLimiter
 - `routes()` → mounts each Router under its prefix
 - `listen()` → starts HTTP server
 
