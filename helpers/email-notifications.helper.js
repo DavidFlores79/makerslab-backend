@@ -101,7 +101,7 @@ async function sendNotificationEmail(subject, message) {
         <!-- Pie de página -->
         <div class="footer">
             <p>Este es un correo automático, por favor no responder directamente.</p>
-            <p>Visita nuestro sitio web: <a href="https://makerslab-backend.onrender.com">Makerslab ${new Date().getFullYear()}</a></p>
+            <p>Makerslab ${new Date().getFullYear()}</p>
         </div>
     </div>
 </body>

@@ -8,7 +8,6 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 yarn dev          # Development with nodemon auto-reload
 yarn start        # Production start
 yarn test-mongo   # Test MongoDB connection
-yarn check-deploy # Verify Render deployment status
 yarn seed:countries # Seed countries collection
 ```
 
@@ -96,7 +95,7 @@ Daily message usage is tracked in `UserChatUsage` model via static methods `getT
 
 ### Security Middleware Stack
 
-Applied globally in `Server.middlewares()`: helmet → compression → cors → body-parser → mongoSanitize → xssClean → hpp → express-fileupload → rateLimiter (60s window, 30 req max by default).
+Applied globally in `Server.middlewares()`: helmet → compression → cors → body-parser → mongoSanitize → escapeInput → hpp → express-fileupload → rateLimiter (60s window, 30 req max by default).
 
 ## Key Environment Variables
 

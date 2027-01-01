@@ -271,15 +271,9 @@ Este es un proyecto educativo. Mantengamos un ambiente respetuoso, inclusivo y e
 
 ## 🚀 Deployment
 
-### Render Deployment
+### Hostinger
 
-Esta aplicación está lista para ser desplegada en Render. Consulta la guía detallada: [RENDER_DEPLOYMENT.md](RENDER_DEPLOYMENT.md)
-
-**Pasos rápidos:**
-1. Haz push de tu código a GitHub/GitLab
-2. Crea un nuevo Blueprint en Render usando el archivo `render.yaml`
-3. Configura tus variables de entorno (especialmente `MONGODB_URI`, `OPENAI_API_KEY`)
-4. ¡Despliega!
+La API está desplegada en Hostinger como aplicación Node.js. Cada merge a `develop` inicia un nuevo despliegue; las variables de entorno se configuran en hPanel.
 
 **Base de datos:** Recomendamos usar [MongoDB Atlas](https://www.mongodb.com/cloud/atlas) (tier gratuito disponible).
 
@@ -298,9 +292,6 @@ npm test
 
 # Test de conexión a MongoDB
 npm run test-mongo
-
-# Verificar deployment
-npm run check-deploy
 ```
 
 ## 📖 Recursos Educativos
