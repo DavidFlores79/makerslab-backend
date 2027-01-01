@@ -119,6 +119,14 @@ class ConfigurationService {
   }
 
   /**
+   * Configuration for anonymous callers: leaves out the staff notification addresses
+   */
+  async getPublicConfiguration() {
+    const { notificationEmails, ...publicConfig } = await this.getAllConfiguration();
+    return publicConfig;
+  }
+
+  /**
    * Get all configuration (for admin panel)
    * Returns ONLY safe, non-sensitive configuration data
    */

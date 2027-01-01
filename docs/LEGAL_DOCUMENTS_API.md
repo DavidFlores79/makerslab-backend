@@ -149,7 +149,7 @@ GET /api/legal
 
 #### Get Legal Document by ID
 ```
-GET /api/legal/:id
+GET /api/legal/admin/:id
 ```
 
 **Response:**

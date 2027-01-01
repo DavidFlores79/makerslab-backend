@@ -92,7 +92,7 @@ const uploadImage = async (req, res) => {
 
     //una vez cargado el archivo puedo borrar el anterior
     if (modelo.image) {
-      const pathImage = path.join(__dirname, '../uploads/', coleccion, modelo.image)
+      const pathImage = path.join(__dirname, '../uploads/', coleccion, path.basename(modelo.image))
       if (fs.existsSync(pathImage)) {
         fs.unlinkSync(pathImage)
       }
@@ -361,7 +361,7 @@ const showImage = async (req, res) => {
 
     //si la imagen existe en el id solicitado
     if (modelo.image) {
-      const pathImage = path.join(__dirname, '../uploads/', coleccion, modelo.image)
+      const pathImage = path.join(__dirname, '../uploads/', coleccion, path.basename(modelo.image))
       if (fs.existsSync(pathImage)) {
         return res.sendFile(pathImage)
       }

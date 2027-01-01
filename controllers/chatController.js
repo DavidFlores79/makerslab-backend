@@ -91,7 +91,7 @@ async function sendMessage(req, res, next) {
       });
     }
     
-    const chatConversation = await Conversation.findOne({ conversationId });
+    const chatConversation = await Conversation.findOne({ conversationId, userId });
     
     if (!chatConversation) {
       return res.status(404).json({ 
@@ -188,7 +188,7 @@ async function getConversationHandler(req, res, next) {
       });
     }
 
-    const convo = await Conversation.findOne({ conversationId: id });
+    const convo = await Conversation.findOne({ conversationId: id, userId: req.user.id });
     if (!convo) return res.status(404).json({ error: "Not found" });
     
     // Filter out system messages before sending to frontend
@@ -203,7 +203,7 @@ async function getConversationHandler(req, res, next) {
 async function resetConversation(req, res, next) {
   try {
     const { conversationId } = req.params;
-    const chatConversation = await Conversation.findOne({ conversationId });
+    const chatConversation = await Conversation.findOne({ conversationId, userId: req.user.id });
     
     if (!chatConversation) {
       return res.status(404).json({ error: "Conversation not found" });

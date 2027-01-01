@@ -4,6 +4,7 @@ const {
     getActiveLegalDocuments,
     getAllLegalDocuments,
     getLegalDocumentById,
+    getLegalDocumentForAdmin,
     createLegalDocument,
     updateLegalDocument,
     activateLegalDocument,
@@ -24,10 +25,12 @@ const adminOnly = [validateJWT, checkRoleAuth([SUPER_ROLE, ADMIN_ROLE])];
 
 // Public routes - No authentication required
 router.get('/active', getActiveLegalDocuments);
-router.get('/', getAllLegalDocuments);
 router.get('/:id', getLegalDocumentById);
 
 // Protected routes - Admin role required
+
+router.get('/', adminOnly, getAllLegalDocuments);
+router.get('/admin/:id', adminOnly, getLegalDocumentForAdmin);
 
 router.post('/', [
     adminOnly,

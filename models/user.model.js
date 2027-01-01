@@ -36,6 +36,11 @@ const UserSchema = Schema({
         type: Boolean,
         default: true
     },
+    // Signed up but phone not verified yet. Tells a new account apart from a blocked one (both have status false)
+    registrationPending: {
+        type: Boolean,
+        default: false
+    },
     deleted: {
         type: Boolean,
         default: false
@@ -57,7 +62,7 @@ const UserSchema = Schema({
 })
 
 UserSchema.methods.toJSON = function () {
-    const { __v, _id, password, deleted, phoneVerificationCode, phoneVerificationCodeExpiresAt, ...data } = this.toObject()
+    const { __v, _id, password, deleted, phoneVerificationCode, phoneVerificationCodeExpiresAt, registrationPending, ...data } = this.toObject()
     data.id = _id
     return data
 }

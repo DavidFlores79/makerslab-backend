@@ -191,6 +191,10 @@ const verifyPhoneNumber = async (req, res) => {
       return res.status(400).json({ message: "User not found" });
     }
 
+    if (!user.status) {
+      return res.status(401).json({ message: "Your Account is blocked" });
+    }
+
     // Check if OTP is correct
     if (user.phoneVerificationCode !== otp) {
       return res.status(400).json({ message: "Invalid OTP" });
@@ -236,9 +240,8 @@ const resendOtp = async (req, res) => {
       return res.status(400).json({ message: "User not found" });
     }
 
-    // For password reset, check if account is blocked
-    // For registration (status: false), allow resend
-    if (resetRequestId && !user.status) {
+    // An inactive account only gets a code while its registration is pending
+    if (!user.status && !(registrationId && user.registrationPending)) {
       return res.status(401).send({
         message: "Your Account is blocked",
       });
@@ -319,53 +322,35 @@ const register = async (req, res) => {
       };
     const role = userRole._id;
 
-    // Check if user already exists and is active
-    const recordExist = await userModel.findOne({ phone, status: true, deleted: false });
-    if (recordExist)
+    const existing = await userModel.findOne({ phone, deleted: false });
+    // Active and blocked accounts can't sign up again; only an unverified signup can be retried
+    if (existing && !existing.registrationPending)
       throw { status: 400, message: "Este teléfono ya está registrado" };
 
-    // Check if there's a pending registration (user exists but not verified)
-    let data = await userModel.findOne({ phone, status: false, deleted: false });
-    
-    if (data) {
-      // Update existing pending registration
-      data.name = name;
-      data.email = email;
-      data.password = password;
-      data.role = role;
-      if (image != "") {
-        data.image = image;
-      }
-    } else {
-      // Create new user
-      data = new userModel({
-        name,
-        email,
-        phone,
-        password,
-        role,
-        status: false, // User is not active until OTP verification
-      });
+    const otp = generateOtp(phone);
+    const registration = {
+      name,
+      email,
+      password: bcrypt.hashSync(password, bcrypt.genSaltSync()),
+      role,
+      phoneVerificationCode: otp,
+      phoneVerificationCodeExpiresAt: new Date(Date.now() + 300 * 1000), // 5 minutes
+    };
+    if (image) registration.image = image;
 
-      if (image != "") {
-        data.image = image;
-      }
+    if (existing) {
+      // Every attempt gets its own registrationId, so a code can't activate someone else's password.
+      // The filter skips accounts that were verified or blocked in the meantime
+      const { deletedCount } = await userModel.deleteOne({ _id: existing._id, registrationPending: true });
+      if (!deletedCount) throw { status: 400, message: "Este teléfono ya está registrado" };
     }
 
-    // Encrypt password
-    const salt = bcrypt.genSaltSync();
-    data.password = bcrypt.hashSync(password, salt);
-
-    // Generate OTP
-    let otpExpirationSeconds = 300; // 5 minutes
-    const otp = generateOtp(data.phone);
-    const otpExpiresAt = new Date(Date.now() + otpExpirationSeconds * 1000);
-
-    // Save OTP to user document
-    data.phoneVerificationCode = otp;
-    data.phoneVerificationCodeExpiresAt = otpExpiresAt;
-
-    // Save to database
+    const data = new userModel({
+      ...registration,
+      phone,
+      status: false, // User is not active until OTP verification
+      registrationPending: true,
+    });
     await data.save();
 
     // Send OTP via Twilio
@@ -404,6 +389,10 @@ const verifyRegistrationOtp = async (req, res) => {
       return res.status(400).json({ message: "User already verified. Please login." });
     }
 
+    if (!user.registrationPending) {
+      return res.status(401).json({ message: "Your Account is blocked" });
+    }
+
     // Check if OTP is correct
     if (user.phoneVerificationCode !== otp) {
       return res.status(400).json({ message: "Invalid OTP" });
@@ -414,11 +403,18 @@ const verifyRegistrationOtp = async (req, res) => {
       return res.status(400).json({ message: "OTP has expired. Please request a new one." });
     }
 
-    // Activate user and clear OTP fields
+    // Activate user and clear OTP fields, unless the account changed since it was read
+    const activated = await userModel.findOneAndUpdate(
+      { _id: user._id, registrationPending: true, phoneVerificationCode: otp },
+      {
+        $set: { status: true, registrationPending: false },
+        $unset: { phoneVerificationCode: 1, phoneVerificationCodeExpiresAt: 1 },
+      }
+    );
+    if (!activated) {
+      return res.status(400).json({ message: "Registration not found" });
+    }
     user.status = true;
-    user.phoneVerificationCode = undefined;
-    user.phoneVerificationCodeExpiresAt = undefined;
-    await user.save();
 
     // Generate JWT token
     const jwt = await generateJWT(user);

@@ -1,5 +1,14 @@
 const roleModel = require('../models/role.model')
 const Role = require('../models/role.model')
+const { BUILT_IN_ROLES } = require('../helpers/role-guard.helper')
+
+// Responds 403 and returns true when the role is one the guards depend on
+const rejectBuiltIn = async (id, res) => {
+    const role = await roleModel.findById(id)
+    if (!BUILT_IN_ROLES.includes(role?.name)) return false
+    res.status(403).send({ msg: 'Los roles del sistema no se pueden modificar.' })
+    return true
+}
 
 getData = async (req, res) => {
 
@@ -56,6 +65,10 @@ updateData = async (req, res) => {
     const { _id, name, ...resto } = req.body
     
     try {
+        if (await rejectBuiltIn(id, res)) return
+        if (BUILT_IN_ROLES.includes(String(name).toUpperCase())) {
+            return res.status(403).send({ msg: 'Ese nombre está reservado para un rol del sistema.' })
+        }
 
         //guardar en la BD
         const data = await roleModel.findByIdAndUpdate(id, {
@@ -110,6 +123,8 @@ deleteData = async (req, res) => {
     const { id } = req.params
 
     try {
+        if (await rejectBuiltIn(id, res)) return
+
         //guardar como eliminado en la BD
         const data = await Role.findByIdAndUpdate(id, {
             status: false,

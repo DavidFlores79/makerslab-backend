@@ -91,12 +91,38 @@ const getAllLegalDocuments = async (req, res) => {
     }
 };
 
-// Get a single legal document by ID
+// Get a single active legal document by ID (public endpoint)
 const getLegalDocumentById = async (req, res) => {
     try {
         const { id } = req.params;
 
-        const document = await LegalDocument.findById(id)
+        const document = await LegalDocument.findOne({ _id: id, isActive: true })
+            .select('-createdBy -updatedBy');
+
+        if (!document) {
+            return res.status(404).json({ 
+                success: false,
+                message: 'Legal document not found.' 
+            });
+        }
+
+        res.status(200).json({
+            success: true,
+            data: document
+        });
+    } catch (error) {
+        console.error('Error fetching legal document:', error);
+        res.status(500).json({ 
+            success: false,
+            message: 'Internal server error.' 
+        });
+    }
+};
+
+// Get any legal document by ID, drafts included (admin endpoint)
+const getLegalDocumentForAdmin = async (req, res) => {
+    try {
+        const document = await LegalDocument.findById(req.params.id)
             .populate('createdBy', 'name email')
             .populate('updatedBy', 'name email');
 
@@ -294,6 +320,7 @@ module.exports = {
     getActiveLegalDocuments,
     getAllLegalDocuments,
     getLegalDocumentById,
+    getLegalDocumentForAdmin,
     createLegalDocument,
     updateLegalDocument,
     activateLegalDocument,
