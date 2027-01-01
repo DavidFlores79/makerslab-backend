@@ -75,7 +75,9 @@ const getChatResponses = async function (
           }
           if (item.type === "input_image") {
             // ✅ Convert HTTP URL to base64 data URL for OpenAI Vision API
-            const imageDataUrl = await convertUrlToBase64DataUrl(item.image_url);
+            const imageDataUrl = await convertUrlToBase64DataUrl(item.image_url).catch((cause) => {
+              throw Object.assign(new Error("Image could not be loaded", { cause }), { code: "IMAGE_UNAVAILABLE" });
+            });
             return {
               type: "image_url",
               image_url: { url: imageDataUrl },

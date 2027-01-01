@@ -118,7 +118,8 @@ async function sendMessage(req, res, next) {
     await UserChatUsage.incrementUsage(userId, conversationId);
 
     // Append usuario
-    chatConversation.messages.push({ role: "user", content: userContent });
+    const sentAt = new Date();
+    chatConversation.messages.push({ role: "user", content: userContent, createdAt: sentAt });
     chatConversation.messages = trimMessages(chatConversation.messages, chatLimits.maxMessagesInDB);
     await chatConversation.save();
 
@@ -133,11 +134,31 @@ async function sendMessage(req, res, next) {
 
     // call OpenAI (let it auto-detect model based on content)
     // System message with module instructions is already first message in conversation
-    const resp = await getChatResponses(
-      messagesToSend,
-      null, // auto-detect: gpt-4o for images, gpt-4o-mini for text
-      4096
-    );
+    let resp;
+    try {
+      resp = await getChatResponses(
+        messagesToSend,
+        null, // auto-detect: gpt-4o for images, gpt-4o-mini for text
+        4096
+      );
+    } catch (err) {
+      if (err.code === "IMAGE_UNAVAILABLE" || err.status === 400) {
+        // Remove the rejected message: it is resent as history and would make every later message fail
+        await Conversation.updateOne(
+          { conversationId, userId },
+          { $pull: { messages: { role: "user", createdAt: sentAt } } }
+        );
+        return res.status(422).json({
+          error: "Message rejected",
+          message: "No se pudo procesar el mensaje o la imagen. Intenta con otro."
+        });
+      }
+      // Do not forward the provider's status: its 401 would look like an expired user session
+      return res.status(502).json({
+        error: "AI provider error",
+        message: "El asistente no está disponible en este momento. Intenta más tarde."
+      });
+    }
 
     const assistantText = resp.text ?? "";
 
