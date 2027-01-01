@@ -4,7 +4,11 @@ const userModel = require('../models/user.model')
 const roleModel = require('../models/role.model')
 const { sendNotificationEmail } = require('../helpers/email-notifications.helper')
 const { USER_ROLE, ADMIN_ROLE, SUPER_ROLE } = require('../config/constants')
+const { manageableUserFilter, canAssignRole } = require('../helpers/role-guard.helper')
 const mongoose = require('mongoose'); // Importa mongoose  
+
+const getActorRoleName = async (req) => (await roleModel.findById(req.user.role))?.name
+const FORBIDDEN = { status: 403, message: 'Perfil de Usuario No Autorizado' }
 
 const PROFILE_FIELDS = ['name', 'email', 'phone', 'image']
 const ADMIN_FIELDS = [...PROFILE_FIELDS, 'role', 'status', 'deleted']
@@ -87,6 +91,8 @@ postData = async (req, res) => {
             const userRole = await roleModel.findOne({ name: USER_ROLE, status: true });
             if (!userRole) throw { status: 404, message: 'Role not found' };
             role = userRole._id;
+        } else if (!await canAssignRole(await getActorRoleName(req), role)) {
+            throw FORBIDDEN
         }
 
         const data = await new User({ name, email, phone, password, role }).populate('role', ['id', 'name']);
@@ -125,9 +131,11 @@ updateData = async (req, res) => {
 
     try {
 
-        const actorRole = await roleModel.findById(req.user.role)
-        const isAdmin = [ADMIN_ROLE, SUPER_ROLE].includes(actorRole?.name)
-        const allowedFields = isAdmin ? ADMIN_FIELDS : PROFILE_FIELDS
+        const actorRoleName = await getActorRoleName(req)
+        const isAdmin = [ADMIN_ROLE, SUPER_ROLE].includes(actorRoleName)
+        // Nobody changes their own role or status, so the last super admin can't lock themselves out
+        const isSelf = String(req.user._id) === id
+        const allowedFields = isAdmin && !isSelf ? ADMIN_FIELDS : PROFILE_FIELDS
         const resto = Object.fromEntries(
             allowedFields.filter(field => req.body[field] !== undefined).map(field => [field, req.body[field]])
         )
@@ -136,6 +144,10 @@ updateData = async (req, res) => {
         if (resto.role && typeof resto.role === 'object' && resto.role._id) {
             resto.role = resto.role._id;
         }
+        if (resto.role !== undefined && !await canAssignRole(actorRoleName, resto.role)) throw FORBIDDEN
+
+        // An admin activating the account ends a pending registration
+        if (String(resto.status) === 'true') resto.registrationPending = false
 
         if( password ) {
             //encriptar la contraseña
@@ -144,10 +156,11 @@ updateData = async (req, res) => {
         }
         
         //guardar en la BD
-        const data = await userModel.findByIdAndUpdate(id, resto, {
+        const data = await userModel.findOneAndUpdate(await manageableUserFilter(actorRoleName, id), resto, {
             new: true,
             session // Include the session
         }).populate('role', ['id', 'name']);
+        if (!data) throw FORBIDDEN
 
         await session.commitTransaction();
         session.endSession();
@@ -161,7 +174,7 @@ updateData = async (req, res) => {
         console.log(error);
         await session.abortTransaction();
         session.endSession();
-        res.status(500).send({ msg: 'Error al actualizar un registro', error: error.message });
+        res.status(error.status || 500).send({ msg: 'Error al actualizar un registro', error: error.message });
     }
 
 }
@@ -171,19 +184,21 @@ deleteData = async (req, res) => {
     const { id } = req.params
 
     try {
+        if (String(req.user._id) === id) throw FORBIDDEN
 
         //guardar como eliminado en la BD
-        const data = await userModel.findByIdAndUpdate(id, {
+        const data = await userModel.findOneAndUpdate(await manageableUserFilter(await getActorRoleName(req), id), {
             status: false,
             deleted: true
         }, { new: true })
+        if (!data) throw FORBIDDEN
         res.send({
            msg: `Se ha eliminado el registro.`,
            data
         });        
     } catch (error) {   
         console.log(error);
-        res.status(500).send({ msg: 'Error al eliminar el registro' });
+        res.status(error.status || 500).send({ msg: 'Error al eliminar el registro' });
     }
 }
 

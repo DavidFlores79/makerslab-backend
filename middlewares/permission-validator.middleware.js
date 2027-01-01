@@ -21,6 +21,10 @@ const checkPermissions = ( permissions ) => async (req, res, next) => {
         }
         const userData = await userModel.findById(tokenData._id || tokenData.id).populate('role');
 
+        if(!userData || !userData.status || userData.deleted) {
+            return res.status(401).send({msg: 'Usuario Bloqueado. Sin Permisos'})
+        }
+
         const menu = await getUserMenu( userData.role );
         let result = menu.find(menu => menu.name === route); //Busca en el array de rutas del usuario si esta incluido ahi dicha ruta
         console.log('ruta y permisos: ', result);

@@ -1,4 +1,5 @@
 process.env.JWT_SECRET = 'test-secret';
+process.env.OPENAI_API_KEY = 'test-key';
 delete process.env.MONGODB;
 
 const { test, before, after, beforeEach, mock } = require('node:test');
@@ -19,6 +20,10 @@ const Role = require('../models/role.model');
 const id = () => new mongoose.Types.ObjectId();
 const roles = { USER_ROLE: id(), ADMIN_ROLE: id(), SUPER_ROLE: id() };
 const roleName = (roleId) => Object.keys(roles).find((name) => String(roles[name]) === String(roleId));
+const Conversation = require('../models/conversation.model');
+const LegalDocument = require('../models/legal_document.model');
+const configService = require('../services/configurationService');
+
 const makeUser = (role, phone) => new User({ name: role, email: `${phone}@test.com`, phone, password: 'x', role: roles[role], status: true });
 const regular = makeUser('USER_ROLE', '1');
 const other = makeUser('USER_ROLE', '2');
@@ -30,7 +35,7 @@ const query = (value, populated = value) => ({
   then: (resolve, reject) => Promise.resolve(value).then(resolve, reject),
 });
 
-let server, base, updated;
+let server, base, updated, updateFilter;
 
 const request = async (method, path, { user, body, headers = {} } = {}) => {
   if (user) headers.authorization = `Bearer ${jwt.sign({ _id: user.id }, process.env.JWT_SECRET)}`;
@@ -55,6 +60,8 @@ before(async () => {
   app.use('/api/search', require('../routes/search.routes'));
   app.use('/api/configurations', require('../routes/configuration.routes'));
   app.use('/api/payments', require('../routes/payments.routes'));
+  app.use('/api/chat', require('../routes/chat.routes'));
+  app.use('/api/upload', require('../routes/uploads.routes'));
   app.use('/api/countries', require('../routes/countries.routes'));
   app.use('/api/legal', require('../routes/legal_documents.routes'));
   await new Promise((resolve) => { server = app.listen(0, '127.0.0.1', resolve); });
@@ -71,10 +78,10 @@ beforeEach(() => {
   mock.method(mongoose.Query.prototype, 'exec', async () => []);
   mock.method(User, 'findById', (userId) => {
     const user = users.find((u) => u.id === String(userId)) || null;
-    return query(user, user && { _id: user._id, role: { _id: user.role, name: roleName(user.role) } });
+    return query(user, user && { _id: user._id, status: user.status, deleted: user.deleted, role: { _id: user.role, name: roleName(user.role) } });
   });
   mock.method(User, 'findOne', async () => null);
-  mock.method(User, 'findByIdAndUpdate', (userId, update) => { updated = update; return query(update); });
+  mock.method(User, 'findOneAndUpdate', (filter, update) => { updated = update; updateFilter = filter; return query(update); });
   mock.method(Role, 'findById', async (roleId) => (roleName(roleId) ? { _id: roleId, name: roleName(roleId) } : null));
   mock.method(Role, 'findOne', async ({ name }) => ({ _id: roles[name], name }));
   mock.method(mongoose, 'startSession', async () => ({
@@ -93,6 +100,10 @@ const adminOnly = [
   ['GET', '/api/catalogs/users'], ['GET', `/api/catalogs/user-info/${other.id}`], ['GET', `/api/catalogs/user-dashboard/${other.id}`],
   ['GET', '/api/search/users/a'], ['POST', '/api/search/users'],
   ['PUT', '/api/configurations'], ['GET', '/api/payments/export'],
+  ['GET', '/api/configurations/all'], ['GET', '/api/legal'], ['GET', `/api/legal/admin/${anyId}`],
+  ['GET', `/api/chat/user/${other.id}`],
+  ['PUT', `/api/upload/users/${other.id}`], ['PUT', `/api/upload/cloud/users/${other.id}`],
+  ['PUT', `/api/upload/modules/${anyId}`], ['PUT', `/api/upload/cloud/modules/${anyId}`],
   ['POST', '/api/legal'], ['PUT', `/api/legal/${anyId}`], ['PATCH', `/api/legal/${anyId}/activate`],
   ['PATCH', `/api/legal/${anyId}/deactivate`], ['DELETE', `/api/legal/${anyId}`],
 ];
@@ -158,4 +169,83 @@ test('signup ignores the requested role', async () => {
 test('user JSON never includes the OTP', () => {
   const json = new User({ name: 'x', phoneVerificationCode: '123456', phoneVerificationCodeExpiresAt: new Date() }).toJSON();
   assert.ok(!('phoneVerificationCode' in json) && !('phoneVerificationCodeExpiresAt' in json) && !('password' in json));
+});
+
+test('chat and uploads need a login', async () => {
+  for (const [method, path] of [['POST', '/api/chat/message'], ['GET', '/api/chat/x'], ['DELETE', '/api/chat/reset/x'], ['POST', '/api/upload'], ['POST', '/api/upload/cloud/chat']]) {
+    assert.equal((await request(method, path, { body: method === 'GET' ? undefined : {} })).status, 401, path);
+  }
+});
+
+test('users can replace their own picture', async () => {
+  // 404: past the guards, no file attached
+  assert.equal((await request('PUT', `/api/upload/cloud/users/${regular.id}`, { user: regular, body: {} })).status, 404);
+});
+
+test('conversations are looked up by owner', async () => {
+  const filters = [];
+  mock.method(Conversation, 'findOne', async (filter) => { filters.push(filter); return null; });
+  mock.method(configService, 'getChatLimits', async () => ({ maxUserMessagesPerDay: 100 }));
+  assert.equal((await request('GET', '/api/chat/abc', { user: regular })).status, 404);
+  assert.equal((await request('DELETE', '/api/chat/reset/abc', { user: regular })).status, 404);
+  assert.equal((await request('POST', '/api/chat/message', { user: regular, body: { conversationId: 'abc', content: 'hi' } })).status, 404);
+  assert.deepEqual(filters, Array(3).fill({ conversationId: 'abc', userId: regular.id }));
+});
+
+test('admins cannot grant super admin or change a super admin', async () => {
+  const body = { role: String(roles.SUPER_ROLE) };
+  assert.equal((await request('PUT', `/api/users/${other.id}`, { user: admin, body })).status, 403);
+  assert.equal(updated, undefined);
+  mock.method(mongoose.Query.prototype, 'exec', async () => [roles.SUPER_ROLE]);
+  await request('PUT', `/api/users/${other.id}`, { user: admin, body: { name: 'x' } });
+  assert.deepEqual(updateFilter, { _id: other.id, role: { $nin: [roles.SUPER_ROLE] } });
+});
+
+test('built-in roles cannot be renamed or deleted', async () => {
+  mock.method(Role, 'findOne', async () => null);
+  for (const roleId of Object.values(roles)) {
+    assert.equal((await request('PUT', `/api/roles/${roleId}`, { user: admin, body: { name: 'OTHER' } })).status, 403);
+    assert.equal((await request('DELETE', `/api/roles/${roleId}`, { user: admin })).status, 403);
+  }
+});
+
+test('a blocked account cannot sign up again, get a code or verify', async () => {
+  const blocked = makeUser('USER_ROLE', '+529990000000');
+  blocked.status = false;
+  blocked.phoneVerificationCode = '123456';
+  blocked.phoneVerificationCodeExpiresAt = new Date(Date.now() + 60000);
+  mock.method(User, 'findOne', async () => blocked);
+  mock.method(User, 'findById', () => query(blocked));
+  assert.equal((await request('POST', '/auth/signup', { body: { name: 'x', phone: blocked.phone, password: '123456' } })).status, 400);
+  assert.equal((await request('POST', '/auth/resend-code', { body: { registrationId: blocked.id } })).status, 401);
+  assert.equal((await request('POST', '/auth/verify-registration', { body: { registrationId: blocked.id, otp: '123456' } })).status, 401);
+  assert.equal((await request('POST', '/auth/phone-verify', { body: { resetRequestId: blocked.id, otp: '123456' } })).status, 401);
+  assert.equal(updated, undefined);
+});
+
+test('public configuration leaves out the notification emails', async () => {
+  mock.method(configService, 'getConfiguration', async () => ({ companyName: 'x', notificationEmails: ['a@b.c'], _internal: {} }));
+  assert.deepEqual((await request('GET', '/api/configurations')).json, { companyName: 'x' });
+  assert.deepEqual((await request('GET', '/api/configurations/all', { user: admin })).json.notificationEmails, ['a@b.c']);
+});
+
+test('only active legal documents are public', async () => {
+  let filter;
+  mock.method(LegalDocument, 'findOne', (f) => { filter = f; return { select: async () => null }; });
+  assert.equal((await request('GET', `/api/legal/${anyId}`)).status, 404);
+  assert.deepEqual(filter, { _id: anyId, isActive: true });
+});
+
+test('admins cannot change their own role or status', async () => {
+  await request('PUT', `/api/users/${admin.id}`, { user: admin, body: { name: 'x', role: String(roles.USER_ROLE), status: false } });
+  assert.deepEqual(updated, { name: 'x' });
+});
+
+test('an image value cannot point outside the uploads folder', async () => {
+  const user = makeUser('USER_ROLE', '5');
+  user.image = '../../package.json';
+  mock.method(User, 'findById', () => query(user));
+  const res = await fetch(`${base}/api/upload/users/${user.id}`);
+  assert.equal(res.headers.get('content-type'), 'image/png');
+  await res.arrayBuffer();
 });

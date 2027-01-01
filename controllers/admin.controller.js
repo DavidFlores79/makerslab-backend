@@ -6,6 +6,10 @@ const Role = require('../models/role.model');
 const Module = require('../models/module.model');
 const UserModuleAccess = require('../models/user_module_access.model');
 const { isAdminRole } = require('../middlewares/admin-auth.middleware');
+const { manageableUserFilter, canAssignRole } = require('../helpers/role-guard.helper');
+
+const NOT_ALLOWED = 'Usuario no encontrado o sin permisos';
+const userFilter = (req, id) => manageableUserFilter(req.session.adminUser.role, id);
 
 const getLogin = (req, res) => {
   if (req.session && req.session.adminUser) return res.redirect('/admin/users');
@@ -150,8 +154,12 @@ const postToggleUserStatus = async (req, res) => {
   if (!mongoose.isValidObjectId(id)) {
     return isAjax(req) ? ajaxErr(res, 'ID inválido') : res.redirect('/admin/users?msg=ID+inválido');
   }
+  if (id === req.session.adminUser.id) {
+    return isAjax(req) ? ajaxErr(res, 'No puedes cambiar tu propio estado') : res.redirect(`/admin/users/${id}?msg=${encodeURIComponent('No puedes cambiar tu propio estado')}`);
+  }
   try {
-    await User.findByIdAndUpdate(id, [{ $set: { status: { $not: '$status' } } }]);
+    const updated = await User.findOneAndUpdate(await userFilter(req, id), [{ $set: { status: { $not: '$status' }, registrationPending: false } }]);
+    if (!updated) return isAjax(req) ? ajaxErr(res, NOT_ALLOWED, 403) : res.redirect(`/admin/users/${id}?msg=${encodeURIComponent(NOT_ALLOWED)}`);
     return isAjax(req) ? ajaxOk(res, 'Estado actualizado') : res.redirect(`/admin/users/${id}?msg=Estado+actualizado`);
   } catch (e) {
     console.error('Admin toggleStatus error:', e);
@@ -168,7 +176,8 @@ const postDeleteUser = async (req, res) => {
     return isAjax(req) ? ajaxErr(res, 'No puedes eliminarte a ti mismo') : res.redirect(`/admin/users/${id}?msg=No+puedes+eliminarte+a+ti+mismo`);
   }
   try {
-    await User.findByIdAndUpdate(id, { deleted: true, status: false });
+    const updated = await User.findOneAndUpdate(await userFilter(req, id), { deleted: true, status: false });
+    if (!updated) return isAjax(req) ? ajaxErr(res, NOT_ALLOWED, 403) : res.redirect(`/admin/users/${id}?msg=${encodeURIComponent(NOT_ALLOWED)}`);
     return isAjax(req) ? ajaxOk(res, 'Usuario eliminado') : res.redirect('/admin/users?msg=Usuario+eliminado');
   } catch (e) {
     console.error('Admin deleteUser error:', e);
@@ -182,10 +191,15 @@ const postChangeUserRole = async (req, res) => {
   if (!mongoose.isValidObjectId(id) || !mongoose.isValidObjectId(roleId)) {
     return isAjax(req) ? ajaxErr(res, 'ID inválido') : res.redirect(`/admin/users/${id}?msg=ID+inválido`);
   }
+  if (id === req.session.adminUser.id) {
+    return isAjax(req) ? ajaxErr(res, 'No puedes cambiar tu propio rol') : res.redirect(`/admin/users/${id}?msg=${encodeURIComponent('No puedes cambiar tu propio rol')}`);
+  }
   try {
     const role = await Role.findOne({ _id: roleId, deleted: false, status: true });
     if (!role) return isAjax(req) ? ajaxErr(res, 'Rol no encontrado') : res.redirect(`/admin/users/${id}?msg=Rol+no+encontrado`);
-    await User.findByIdAndUpdate(id, { role: roleId });
+    const updated = await canAssignRole(req.session.adminUser.role, roleId)
+      && await User.findOneAndUpdate(await userFilter(req, id), { role: roleId });
+    if (!updated) return isAjax(req) ? ajaxErr(res, NOT_ALLOWED, 403) : res.redirect(`/admin/users/${id}?msg=${encodeURIComponent(NOT_ALLOWED)}`);
     return isAjax(req) ? ajaxOk(res, 'Rol actualizado') : res.redirect(`/admin/users/${id}?msg=Rol+actualizado`);
   } catch (e) {
     console.error('Admin changeRole error:', e);
@@ -203,11 +217,9 @@ const postResetPassword = async (req, res) => {
     return isAjax(req) ? ajaxErr(res, 'La contraseña debe tener al menos 6 caracteres') : res.redirect(`/admin/users/${id}?msg=La+contraseña+debe+tener+al+menos+6+caracteres`);
   }
   try {
-    const user = await User.findOne({ _id: id, deleted: false }).select('+password');
-    if (!user) return isAjax(req) ? ajaxErr(res, 'Usuario no encontrado', 404) : res.redirect('/admin/users?msg=Usuario+no+encontrado');
-    const salt = bcrypt.genSaltSync();
-    user.password = bcrypt.hashSync(newPassword.trim(), salt);
-    await user.save();
+    const password = bcrypt.hashSync(newPassword.trim(), bcrypt.genSaltSync());
+    const updated = await User.findOneAndUpdate({ ...await userFilter(req, id), deleted: false }, { password });
+    if (!updated) return isAjax(req) ? ajaxErr(res, NOT_ALLOWED, 403) : res.redirect(`/admin/users/${id}?msg=${encodeURIComponent(NOT_ALLOWED)}`);
     return isAjax(req) ? ajaxOk(res, 'Contraseña actualizada correctamente') : res.redirect(`/admin/users/${id}?msg=Contraseña+actualizada+correctamente`);
   } catch (e) {
     console.error('Admin resetPassword error:', e);
@@ -226,7 +238,8 @@ const postUpdateUser = async (req, res) => {
   if (email && email.trim()) update.email = email.trim().toLowerCase();
   if (phone && phone.trim()) update.phone = phone.trim();
   try {
-    await User.findByIdAndUpdate(id, update);
+    const updated = await User.findOneAndUpdate(await userFilter(req, id), update);
+    if (!updated) return isAjax(req) ? ajaxErr(res, NOT_ALLOWED, 403) : res.redirect(`/admin/users/${id}?msg=${encodeURIComponent(NOT_ALLOWED)}`);
     return isAjax(req) ? ajaxOk(res, 'Usuario actualizado') : res.redirect(`/admin/users/${id}?msg=Usuario+actualizado`);
   } catch (e) {
     console.error('Admin updateUser error:', e);

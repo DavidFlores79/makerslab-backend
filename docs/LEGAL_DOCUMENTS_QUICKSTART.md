@@ -30,7 +30,7 @@ GET /api/legal/active?type=terms_and_conditions&language=en
 ### Admin Endpoints (Auth Required)
 ```
 GET    /api/legal                  # Get all documents
-GET    /api/legal/:id              # Get document by ID
+GET    /api/legal/admin/:id        # Get document by ID, drafts included
 POST   /api/legal                  # Create new document
 PUT    /api/legal/:id              # Update document
 PATCH  /api/legal/:id/activate     # Activate document
