@@ -11,11 +11,16 @@ const mongoose = require('mongoose');
 // Fail right away instead of waiting for a connection
 mongoose.set('bufferCommands', false);
 
+const emailPath = require.resolve('../helpers/information-email.helper');
+require.cache[emailPath] = { id: emailPath, filename: emailPath, loaded: true, exports: { sendInfoEmail: async () => {} } };
+
 const twilioPath = require.resolve('../services/twilioService');
 require.cache[twilioPath] = { id: twilioPath, filename: twilioPath, loaded: true, exports: { sendOtp: async () => {} } };
 
 const User = require('../models/user.model');
 const Role = require('../models/role.model');
+const Payment = require('../models/payment.model');
+const PaymentStatus = require('../models/payment_status.model');
 
 const id = () => new mongoose.Types.ObjectId();
 const roles = { USER_ROLE: id(), ADMIN_ROLE: id(), SUPER_ROLE: id() };
@@ -60,6 +65,7 @@ before(async () => {
   app.use('/api/search', require('../routes/search.routes'));
   app.use('/api/configurations', require('../routes/configuration.routes'));
   app.use('/api/payments', require('../routes/payments.routes'));
+  app.use('/api/email', require('../routes/email.routes'));
   app.use('/api/chat', require('../routes/chat.routes'));
   app.use('/api/upload', require('../routes/uploads.routes'));
   app.use('/api/countries', require('../routes/countries.routes'));
@@ -99,7 +105,7 @@ const adminOnly = [
   ['POST', '/api/profiles'], ['PUT', `/api/profiles/${anyId}`],
   ['GET', '/api/catalogs/users'], ['GET', `/api/catalogs/user-info/${other.id}`], ['GET', `/api/catalogs/user-dashboard/${other.id}`],
   ['GET', '/api/search/users/a'], ['POST', '/api/search/users'],
-  ['PUT', '/api/configurations'], ['GET', '/api/payments/export'],
+  ['PUT', '/api/configurations'], ['POST', '/api/email/notification'], ['GET', '/api/payments/export'],
   ['GET', '/api/configurations/all'], ['GET', '/api/legal'], ['GET', `/api/legal/admin/${anyId}`],
   ['GET', `/api/chat/user/${other.id}`],
   ['PUT', `/api/upload/users/${other.id}`], ['PUT', `/api/upload/cloud/users/${other.id}`],
@@ -148,7 +154,7 @@ test('a user can edit their own profile but not their role or status', async () 
   const body = { name: 'New', phone: '9', role: String(roles.ADMIN_ROLE), status: false, deleted: true, phoneVerificationCode: '000000' };
   const { status } = await request('PUT', `/api/users/${regular.id}`, { user: regular, body });
   assert.equal(status, 200);
-  assert.deepEqual(updated, { name: 'New', phone: '9' });
+  assert.deepEqual(updated, { name: 'New' });
 });
 
 test('an admin can change a role', async () => {
@@ -171,8 +177,8 @@ test('user JSON never includes the OTP', () => {
   assert.ok(!('phoneVerificationCode' in json) && !('phoneVerificationCodeExpiresAt' in json) && !('password' in json));
 });
 
-test('chat and uploads need a login', async () => {
-  for (const [method, path] of [['POST', '/api/chat/message'], ['GET', '/api/chat/x'], ['DELETE', '/api/chat/reset/x'], ['POST', '/api/upload'], ['POST', '/api/upload/cloud/chat']]) {
+test('chat, uploads and payment methods need a login', async () => {
+  for (const [method, path] of [['POST', '/api/chat/message'], ['GET', '/api/chat/x'], ['GET', '/api/payments/payment-methods'], ['DELETE', '/api/chat/reset/x'], ['POST', '/api/upload'], ['POST', '/api/upload/cloud/chat']]) {
     assert.equal((await request(method, path, { body: method === 'GET' ? undefined : {} })).status, 401, path);
   }
 });
@@ -248,4 +254,47 @@ test('an image value cannot point outside the uploads folder', async () => {
   const res = await fetch(`${base}/api/upload/users/${user.id}`);
   assert.equal(res.headers.get('content-type'), 'image/png');
   await res.arrayBuffer();
+});
+
+// Payments are also guarded by configurable permissions, so the controller rules are tested directly
+const payments = require('../controllers/payment.controller');
+const pending = id();
+const call = async (handler, user, { body = {}, params = {}, query: search = {} } = {}) => {
+  const res = { statusCode: 200, status(code) { this.statusCode = code; return this; }, send(data) { this.body = data; return this; } };
+  await handler({ user, body, params, query: search }, res);
+  return res;
+};
+const chain = (value) => {
+  const q = { then: (resolve, reject) => Promise.resolve(value).then(resolve, reject) };
+  for (const name of ['populate', 'limit', 'skip']) q[name] = () => q;
+  return q;
+};
+
+test('only staff create payments for others or with another status', async () => {
+  let saved;
+  mock.method(PaymentStatus, 'findOne', async () => ({ _id: pending }));
+  mock.method(Payment.prototype, 'save', async function () { saved = this; });
+  mock.method(Payment, 'findById', () => chain({ owner: {}, payment_status: {} }));
+  const approved = id();
+  const body = { description: 'x', payment_method: anyId, owner: other.id, payment_status: approved, creator: other.id };
+  assert.equal((await call(payments.postData, regular, { body })).statusCode, 201);
+  assert.deepEqual([saved.owner, saved.creator, saved.payment_status].map(String), [regular.id, regular.id, String(pending)]);
+  assert.equal((await call(payments.postData, admin, { body })).statusCode, 201);
+  assert.deepEqual([saved.owner, saved.creator, saved.payment_status].map(String), [other.id, admin.id, String(approved)]);
+});
+
+test('users only edit and list their own payments', async () => {
+  let filter, update;
+  mock.method(PaymentStatus, 'findOne', async () => ({ _id: pending }));
+  mock.method(Payment, 'findOneAndUpdate', (f, u) => { filter = f; update = u; return chain(null); });
+  mock.method(Payment, 'find', (f) => { filter = f; return chain([]); });
+  mock.method(Payment, 'countDocuments', async () => 0);
+  const body = { amount: 5, owner: other.id, payment_status: id(), deleted: true };
+  assert.equal((await call(payments.updateData, regular, { params: { id: anyId }, body })).statusCode, 404);
+  assert.deepEqual(filter, { _id: anyId, deleted: false, owner: regular.id });
+  assert.deepEqual(update, { amount: 5, payment_status: pending });
+  assert.equal((await call(payments.getData, regular)).statusCode, 200);
+  assert.deepEqual(filter, { deleted: false, owner: regular.id });
+  assert.equal((await call(payments.getData, admin)).statusCode, 200);
+  assert.deepEqual(filter, { deleted: false });
 });
