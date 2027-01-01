@@ -27,7 +27,7 @@ const configService = require('../services/configurationService');
 const makeUser = (phone) => new User({ name: phone, email: `${phone}@test.com`, phone, password: 'x', status: true });
 const owner = makeUser('1');
 
-let server, base, conversation, used, incremented, updates;
+let server, base, conversation, used, incremented, updates, refunds;
 
 const request = async (method, path, { user, body } = {}) => {
   const headers = {};
@@ -56,6 +56,7 @@ beforeEach(() => {
   used = {};
   incremented = [];
   updates = [];
+  refunds = [];
   conversation = new Conversation({
     conversationId: 'conv-1',
     userId: owner.id,
@@ -73,7 +74,8 @@ beforeEach(() => {
   mock.method(Conversation.prototype, 'save', async function () { return this; });
   mock.method(configService, 'getChatLimits', async () => ({ maxUserMessagesPerDay: 5, maxMessagesInDB: 50, maxMessagesToAI: 20 }));
   mock.method(UserChatUsage, 'getTodayUsage', async (userId) => ({ totalMessages: used[userId] || 0 }));
-  mock.method(UserChatUsage, 'incrementUsage', async (userId) => { incremented.push(userId); used[userId] = (used[userId] || 0) + 1; });
+  mock.method(UserChatUsage, 'incrementUsage', async (userId) => { incremented.push(userId); used[userId] = (used[userId] || 0) + 1; return { _id: 'usage-1' }; });
+  mock.method(UserChatUsage, 'updateOne', async (...args) => { refunds.push(args); });
 });
 
 const message = { conversationId: 'conv-1', content: 'hi' };
@@ -83,6 +85,7 @@ test('messages are counted for the signed in user', async () => {
   assert.equal(json.assistant, 'hola');
   assert.deepEqual(json.usage, { messagesUsedToday: 1, dailyLimit: 5, remaining: 4 });
   assert.deepEqual(incremented, [owner.id]);
+  assert.deepEqual(refunds, []);
 });
 
 test('an AI provider error is not reported as an expired session', async () => {
@@ -111,4 +114,24 @@ test('a provider outage keeps the message in the history', async () => {
   aiReply = () => { throw Object.assign(new Error('down'), { status: 503 }); };
   assert.equal((await request('POST', '/api/chat/message', { body: message, user: owner })).status, 502);
   assert.deepEqual(updates, []);
+});
+
+for (const [name, details, refunded] of [
+  ['a rejected API key does not count', { status: 401 }, true],
+  ['a provider outage does not count', { status: 503 }, true],
+  ['a timeout counts', {}, false],
+  ['a message the provider rejects counts', { status: 400 }, false],
+  ['an unavailable image counts', { code: 'IMAGE_UNAVAILABLE' }, false],
+]) {
+  test(`daily limit: ${name}`, async () => {
+    aiReply = () => { throw Object.assign(new Error('failed'), details); };
+    await request('POST', '/api/chat/message', { body: message, user: owner });
+    assert.deepEqual(refunds, refunded ? [[{ _id: 'usage-1' }, { $inc: { messageCount: -1 } }]] : []);
+  });
+}
+
+test('a failed refund does not hide the provider error', async () => {
+  aiReply = () => { throw Object.assign(new Error('down'), { status: 503 }); };
+  mock.method(UserChatUsage, 'updateOne', async () => { throw new Error('db down'); });
+  assert.equal((await request('POST', '/api/chat/message', { body: message, user: owner })).status, 502);
 });
