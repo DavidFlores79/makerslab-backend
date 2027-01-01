@@ -115,7 +115,7 @@ async function sendMessage(req, res, next) {
     }
 
     // Increment usage count
-    await UserChatUsage.incrementUsage(userId, conversationId);
+    const usageRecord = await UserChatUsage.incrementUsage(userId, conversationId);
 
     // Append usuario
     const sentAt = new Date();
@@ -152,6 +152,13 @@ async function sendMessage(req, res, next) {
           error: "Message rejected",
           message: "No se pudo procesar el mensaje o la imagen. Intenta con otro."
         });
+      }
+      // An error response from the provider is not billed, so it does not count toward the daily limit.
+      // Timeouts have no status and still count: the provider may have billed the answer.
+      if (err.status) {
+        await UserChatUsage.refundUsage(usageRecord._id).catch((refundErr) =>
+          console.error("[Chat] usage refund failed", refundErr)
+        );
       }
       // Do not forward the provider's status: its 401 would look like an expired user session
       return res.status(502).json({

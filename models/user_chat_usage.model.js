@@ -72,4 +72,9 @@ UserChatUsageSchema.statics.incrementUsage = async function(userId, conversation
     return record;
 };
 
+// Undo one incrementUsage, by record id so it is right even after midnight
+UserChatUsageSchema.statics.refundUsage = async function(recordId) {
+    await this.updateOne({ _id: recordId }, { $inc: { messageCount: -1 } });
+};
+
 module.exports = model('UserChatUsage', UserChatUsageSchema);
