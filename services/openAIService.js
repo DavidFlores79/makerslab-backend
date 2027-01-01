@@ -1,6 +1,14 @@
 // src/services/openaiService.js
 const { max } = require("moment");
 const { OpenAI } = require("openai");
+const { cloudinary } = require("../config/app.config");
+
+// Only chat uploads in our Cloudinary account, without transformations: those can load remote images
+const CHAT_IMAGE_ORIGIN = "https://res.cloudinary.com";
+const CHAT_IMAGE_PATH = new RegExp(`^/${cloudinary.cloudName}/image/upload/v\\d+/chat/`);
+const MAX_IMAGE_BYTES = 10 * 1024 * 1024; // same limit as uploads
+const MAX_TOTAL_IMAGE_BYTES = 20 * 1024 * 1024; // all images of a request
+const IMAGES_TIMEOUT_MS = 15000; // all images of a request
 
 // SDK default is 10 min timeout with 2 retries; keep requests bounded
 const client = new OpenAI({
@@ -12,14 +20,29 @@ const client = new OpenAI({
 /**
  * Converts an HTTP(S) URL to a base64 data URL
  * Required for OpenAI Vision API compatibility
+ * limits = { bytes, signal } is shared by all images of a request
  */
-async function convertUrlToBase64DataUrl(url) {
-  const response = await fetch(url, { signal: AbortSignal.timeout(15000) });
+async function convertUrlToBase64DataUrl(url, limits) {
+  const { origin, pathname } = new URL(url);
+  if (origin !== CHAT_IMAGE_ORIGIN || !CHAT_IMAGE_PATH.test(pathname)) {
+    throw new Error("Image URL is not allowed");
+  }
+  const response = await fetch(url, { redirect: "error", signal: limits.signal });
   if (!response.ok) {
     throw new Error(`Failed to fetch image (${response.status}): ${url}`);
   }
-  const buffer = await response.arrayBuffer();
-  const base64 = Buffer.from(buffer).toString('base64');
+  const chunks = [];
+  const maxBytes = Math.min(MAX_IMAGE_BYTES, limits.bytes);
+  let size = 0;
+  for await (const chunk of response.body) {
+    size += chunk.length;
+    if (size > maxBytes) {
+      throw new Error("Image is too large");
+    }
+    chunks.push(chunk);
+  }
+  limits.bytes -= size;
+  const base64 = Buffer.concat(chunks).toString('base64');
   const mimeType = response.headers.get('content-type') || 'image/jpeg';
   return `data:${mimeType};base64,${base64}`;
 }
@@ -60,36 +83,39 @@ const getChatResponses = async function (
       messagesCount: messages.length
     });
 
-    // Transform messages to OpenAI format
-    const formattedMessages = await Promise.all(messages.map(async (msg) => {
+    // Transform messages to OpenAI format, newest first so recent images use the limits first
+    const limits = { bytes: MAX_TOTAL_IMAGE_BYTES, signal: AbortSignal.timeout(IMAGES_TIMEOUT_MS) };
+    const formattedMessages = [];
+    for (const msg of [...messages].reverse()) {
       // If content is already a string, keep it
-      if (typeof msg.content === "string") {
-        return msg;
+      if (!Array.isArray(msg.content)) {
+        formattedMessages.unshift(msg);
+        continue;
       }
 
       // If content is an array, transform it to OpenAI's expected format
-      if (Array.isArray(msg.content)) {
-        const content = await Promise.all(msg.content.map(async (item) => {
-          if (item.type === "input_text") {
-            return { type: "text", text: item.text };
-          }
-          if (item.type === "input_image") {
+      const content = [];
+      for (const item of msg.content) {
+        if (item.type === "input_text") {
+          content.push({ type: "text", text: item.text });
+        } else if (item.type === "input_image") {
+          try {
             // ✅ Convert HTTP URL to base64 data URL for OpenAI Vision API
-            const imageDataUrl = await convertUrlToBase64DataUrl(item.image_url).catch((cause) => {
+            const url = await convertUrlToBase64DataUrl(item.image_url, limits);
+            content.push({ type: "image_url", image_url: { url } });
+          } catch (cause) {
+            if (msg === messages.at(-1)) {
               throw Object.assign(new Error("Image could not be loaded", { cause }), { code: "IMAGE_UNAVAILABLE" });
-            });
-            return {
-              type: "image_url",
-              image_url: { url: imageDataUrl },
-            };
+            }
+            // An old image must not block the rest of the conversation
+            content.push({ type: "text", text: "[Imagen no disponible]" });
           }
-          return item; // pass through if already correct format
-        }));
-        return { role: msg.role, content };
+        } else {
+          content.push(item); // pass through if already correct format
+        }
       }
-
-      return msg;
-    }));
+      formattedMessages.unshift({ role: msg.role, content });
+    }
 
     // System message should already be first message in formattedMessages
     const resp = await client.chat.completions.create({
